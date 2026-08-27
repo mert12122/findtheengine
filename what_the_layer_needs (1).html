@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What the Layer Needs — Upside Down Learning</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --parchment:#F4ECD8; --brown:#3D2817; --tan:#8B6F47;
+    --stone:#3F3226; --rule:#C9B693; --paper:#FBF6EA; --red:#C4553B;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--parchment);color:var(--brown);
+       font-family:'Courier Prime','Courier New',monospace;font-size:16px;line-height:1.5;
+       -webkit-font-smoothing:antialiased}
+  .wrap{max-width:1180px;margin:0 auto;padding:10px 14px 12px}
+
+  header{border-bottom:2px solid var(--brown);padding-bottom:6px;margin-bottom:10px}
+  h1{font-size:1.12rem;font-weight:700;letter-spacing:.06em;margin:0}
+  .sub{color:var(--stone);font-size:.94rem;margin-top:4px;letter-spacing:.02em}
+
+  .stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,290px);gap:12px;align-items:start}
+
+  .board{background:var(--paper);border:2px solid var(--brown)}
+  canvas{display:block;width:100%;height:auto}
+  .hint{background:var(--parchment);border-top:2px solid var(--brown);
+        padding:5px 10px;font-size:.72rem;color:var(--stone)}
+
+  .panel{display:flex;flex-direction:column;gap:8px}
+
+  .set{border:2px solid var(--brown);background:var(--paper);padding:10px 12px}
+  .set h2{font-size:.72rem;letter-spacing:.14em;margin:0 0 8px;color:var(--brown);font-weight:700}
+  label.tog{display:flex;gap:9px;align-items:center;padding:5px 0;cursor:pointer;font-size:.84rem}
+  label.tog input{accent-color:var(--brown);width:15px;height:15px;flex:none}
+
+  .readout{border:2px solid var(--brown);background:var(--paper);padding:10px 12px}
+  .readout h2{font-size:.72rem;letter-spacing:.14em;margin:0 0 8px;color:var(--brown);font-weight:700}
+  .row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;
+       padding:4px 0;border-bottom:1px dotted var(--rule)}
+  .row:last-child{border-bottom:0}
+  .row .k{font-size:.76rem;color:var(--stone)}
+  .row .v{font-size:.9rem;font-weight:700;text-align:right}
+  .v.no{color:var(--red)}
+
+  button{font-family:inherit;font-size:.8rem;font-weight:700;
+         background:var(--paper);color:var(--brown);border:2px dashed var(--brown);
+         padding:7px 11px;text-align:center;cursor:pointer;width:100%}
+  button:hover{background:var(--brown);color:var(--parchment)}
+
+  footer{margin-top:10px;padding-top:6px;border-top:1px solid var(--rule);
+         font-size:.72rem;color:var(--stone)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>WHAT THE LAYER NEEDS</h1>
+    <div class="sub">Set the conditions inside the planet and see what the layer produces.</div>
+  </header>
+
+  <div class="stage">
+    <div class="board">
+      <canvas id="c" width="1400" height="820"
+              aria-label="A cutaway of a planet showing a deep layer, its motion, and any magnetic field produced."></canvas>
+      <div class="hint">Try one condition at a time.</div>
+    </div>
+
+    <div class="panel">
+      <div class="set">
+        <h2>CONDITIONS IN THE LAYER</h2>
+        <label class="tog"><input type="checkbox" id="cIron">   The layer is iron, not rock</label>
+        <label class="tog"><input type="checkbox" id="cLiquid"> The layer is liquid, not solid</label>
+        <label class="tog"><input type="checkbox" id="cHeat">   Heat is escaping from below</label>
+        <label class="tog"><input type="checkbox" id="cSpin">   The planet is rotating</label>
+      </div>
+
+      <div class="readout">
+        <h2>RESULT</h2>
+        <div class="row"><span class="k">Motion in the layer</span><span class="v" id="rMotion">none</span></div>
+        <div class="row"><span class="k">Electric current</span><span class="v" id="rCurrent">none</span></div>
+        <div class="row"><span class="k">Magnetic field</span><span class="v" id="rField">none</span></div>
+        <div class="row"><span class="k">Matches the survey record</span><span class="v" id="rMatch">no</span></div>
+      </div>
+
+      <button id="bReset">Clear all conditions</button>
+    </div>
+  </div>
+
+  <footer>Upside Down Learning</footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  var W = cv.width, H = cv.height;
+  var css = getComputedStyle(document.documentElement);
+  var C = { brown: css.getPropertyValue('--brown').trim(),
+            tan:   css.getPropertyValue('--tan').trim(),
+            rule:  css.getPropertyValue('--rule').trim(),
+            red:   css.getPropertyValue('--red').trim(),
+            paper: css.getPropertyValue('--paper').trim() };
+
+  var S = { iron:false, liquid:false, heat:false, spin:false };
+  var t0 = performance.now();
+
+  var CX = W*0.40, CY = H*0.50;
+  var R  = Math.min(W,H)*0.40;     // planet
+  var RO = R*0.62;                 // outside of the deep layer
+  var RI = R*0.30;                 // inside of the deep layer
+
+  function motion(){  return S.liquid && S.heat; }
+  function current(){ return motion() && S.iron; }
+  function field(){   return current(); }
+  function dipole(){  return field() && S.spin; }
+
+  function drawPlanet(){
+    ctx.save();
+    // mantle
+    ctx.beginPath(); ctx.arc(CX,CY,R,0,Math.PI*2);
+    ctx.fillStyle = '#E6DAC1'; ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = C.brown; ctx.stroke();
+
+    // the deep layer
+    ctx.beginPath();
+    ctx.arc(CX,CY,RO,0,Math.PI*2);
+    ctx.fillStyle = S.iron ? (S.liquid ? '#D9A24A' : '#9DA3AA') : '#6E5B45';
+    ctx.fill();
+    ctx.lineWidth = 4; ctx.strokeStyle = C.brown; ctx.stroke();
+
+    // inner region, drawn so the layer reads as a shell
+    ctx.beginPath(); ctx.arc(CX,CY,RI,0,Math.PI*2);
+    ctx.fillStyle = '#5A4A3A'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = C.brown; ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawMotion(now){
+    if (!motion()) return;
+    var ph = (now - t0)/1000;
+    var cells = S.spin ? 10 : 8;
+    var rm  = (RI+RO)/2;                 // middle of the shell
+    var rad = (RO-RI)*0.36;              // radius of one convection cell
+    ctx.save();
+    ctx.strokeStyle = C.paper; ctx.lineWidth = 4; ctx.lineCap='round';
+    for (var i=0;i<cells;i++){
+      var a = (i/cells)*Math.PI*2 + (S.spin ? ph*0.30 : 0);
+      var cxi = CX + rm*Math.cos(a), cyi = CY + rm*Math.sin(a);
+      var dir = (i%2===0) ? 1 : -1;      // neighbouring cells turn opposite ways
+
+      // the closed loop
+      ctx.beginPath();
+      ctx.arc(cxi, cyi, rad, 0, Math.PI*2);
+      ctx.stroke();
+
+      // two arrowheads on the loop, moving so the circulation reads as continuous
+      for (var k=0;k<2;k++){
+        var ang = ph*1.5*dir + k*Math.PI;
+        var px = cxi + rad*Math.cos(ang), py = cyi + rad*Math.sin(ang);
+        var tx = -Math.sin(ang)*dir, ty = Math.cos(ang)*dir;   // tangent
+        var nx = -ty, ny = tx;
+        var L = 13, Wd = 7;
+        ctx.beginPath();
+        ctx.moveTo(px + tx*L, py + ty*L);
+        ctx.lineTo(px - tx*3 + nx*Wd, py - ty*3 + ny*Wd);
+        ctx.lineTo(px - tx*3 - nx*Wd, py - ty*3 - ny*Wd);
+        ctx.closePath();
+        ctx.fillStyle = C.paper; ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawField(now){
+    if (!field()) return;
+    ctx.save();
+    if (dipole()){
+      ctx.strokeStyle = 'rgba(196,85,59,0.85)'; ctx.lineWidth = 3;
+      var starts = [104,116,128,140,152];
+      for (var s=0;s<starts.length;s++){
+        for (var side=-1; side<=1; side+=2){
+          for (var end=0; end<2; end++){
+            var ang = (end===0 ? starts[s] : 180-starts[s])*Math.PI/180;
+            var dir = (end===0 ? 1 : -1);
+            var p = { x: side*R*Math.sin(ang)*1.002, y: R*Math.cos(ang)*1.002 };
+            ctx.beginPath();
+            ctx.moveTo(CX+p.x, CY-p.y);
+            for (var i=0;i<3000;i++){
+              var r = Math.hypot(p.x,p.y); if (r<1e-6) break;
+              var ux=p.x/r, uy=p.y/r, mdu=-uy;
+              var bx=(3*mdu*ux)/(r*r*r), by=(3*mdu*uy+1)/(r*r*r);
+              var m=Math.hypot(bx,by); if (m<1e-14) break;
+              p = { x:p.x + dir*(bx/m)*2.4, y:p.y + dir*(by/m)*2.4 };
+              var d = Math.hypot(p.x,p.y);
+              if (d < R*0.998 && i>8) break;
+              var qx = CX+p.x, qy = CY-p.y;
+              if (qx<6||qx>W-6||qy<6||qy>H-6) break;
+              ctx.lineTo(qx,qy);
+            }
+            ctx.stroke();
+          }
+        }
+      }
+    } else {
+      // the same kind of line, but with nothing to organise it
+      var ph = (now - t0)/1400;
+      ctx.strokeStyle = 'rgba(196,85,59,0.75)'; ctx.lineWidth = 3; ctx.lineCap='round';
+      for (var k=0;k<16;k++){
+        var seed = k*2.399;
+        var a0 = seed + Math.sin(ph*0.5 + seed)*0.5;
+        var dist = R*(1.10 + 0.30*Math.abs(Math.sin(seed*1.7)));
+        var bx = CX + Math.cos(a0)*dist, by = CY + Math.sin(a0)*dist;
+        var head = seed*1.3 + Math.sin(ph + seed)*1.1;     // which way this scrap points
+        var len = R*0.20;
+        var bend = Math.sin(ph*0.8 + seed)*0.9;
+        ctx.beginPath();
+        ctx.moveTo(bx - Math.cos(head)*len, by - Math.sin(head)*len);
+        ctx.quadraticCurveTo(
+          bx + Math.cos(head+Math.PI/2)*len*bend,
+          by + Math.sin(head+Math.PI/2)*len*bend,
+          bx + Math.cos(head)*len, by + Math.sin(head)*len);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawAxis(){
+    if (!S.spin) return;
+    ctx.save();
+    ctx.strokeStyle = C.tan; ctx.lineWidth = 3; ctx.setLineDash([10,7]);
+    ctx.beginPath(); ctx.moveTo(CX, CY-R*1.22); ctx.lineTo(CX, CY+R*1.22); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = C.tan; ctx.font = '700 20px "Courier Prime", monospace';
+    ctx.textAlign='center';
+    ctx.fillText('rotation axis', CX, CY-R*1.28);
+    ctx.restore();
+  }
+
+  function setRow(id, text, ok){
+    var el = document.getElementById(id);
+    el.textContent = text;
+    el.className = ok ? 'v' : 'v no';
+  }
+
+  function frame(now){
+    ctx.clearRect(0,0,W,H);
+    drawAxis();
+    drawField(now);
+    drawPlanet();
+    drawMotion(now);
+
+    setRow('rMotion',  motion()  ? 'circulating' : 'none', motion());
+    setRow('rCurrent', current() ? 'flowing'     : 'none', current());
+    setRow('rField',   dipole() ? 'two poles, steady'
+                                : (field() ? 'present, disordered' : 'none'), field());
+    setRow('rMatch',   dipole() ? 'yes' : 'no', dipole());
+
+    requestAnimationFrame(frame);
+  }
+
+  ['cIron','cLiquid','cHeat','cSpin'].forEach(function(id){
+    document.getElementById(id).addEventListener('change', function(e){
+      S[{cIron:'iron',cLiquid:'liquid',cHeat:'heat',cSpin:'spin'}[id]] = e.target.checked;
+    });
+  });
+  document.getElementById('bReset').addEventListener('click', function(){
+    S = { iron:false, liquid:false, heat:false, spin:false };
+    ['cIron','cLiquid','cHeat','cSpin'].forEach(function(id){
+      document.getElementById(id).checked = false;
+    });
+  });
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
